@@ -1,0 +1,149 @@
+---
+title: Usage & Analytics
+order: 17
+section: Using the Gateway
+---
+
+# Usage & Analytics
+
+Every request is written to a usage ledger, and the dashboard reads that ledger
+several ways. This page covers what is recorded and how to read it.
+
+## What is recorded per request
+
+| Field | Meaning |
+|---|---|
+| Provider | Which provider served it — a registry id, or a custom node's id |
+| Model | The model that answered |
+| Prompt / completion tokens | Both directions |
+| Cost | From the pricing table, in your display currency |
+| Compression mode | `rtk`, `caveman`, `adhd`, `ponytail`, `stacked`, or none |
+| Tokens saved | What RTK actually returned, not an estimate |
+| Latency | Time to first token and total |
+| Outcome | Success, or the failure reason and HTTP status |
+| Fallback chain | Which candidates were tried before one succeeded |
+
+## Live stream
+
+`GET /api/usage/stream` is a Server-Sent Events feed the dashboard's topology
+animation and recent-request list read. `GET /api/usage/stats` and
+`GET /api/usage/chart` serve the aggregates.
+
+## Dashboard views
+
+The Usage page switches between several views of the same data
+(`web/src/components/analytics/UsageDashboard.svelte`):
+
+| View | Component | Shows |
+|---|---|---|
+| Summary KPIs | `SummaryKpiCards.svelte` | Totals for the selected period |
+| Chart | `UsageChart.svelte` | Volume over time |
+| Breakdown | `UsageBreakdownTable.svelte` | Grouped by provider, model, or key |
+| Provider topology | `ProviderTopologyCard.svelte` | Which providers talk to which |
+| Activity heatmap | `ActivityHeatmap.svelte` | When traffic happens |
+| Combo flow | `ComboFlowCard.svelte` | How a combo's chain resolved |
+| Node health | `NodeHealthTable.svelte` | Per-node errors and cooldowns |
+| Request details | `RequestDetailsTab.svelte` | One request's full payload |
+
+## Custom ranges
+
+The period selector is not limited to fixed presets — `14d`, `12h`, `7d` all
+work, because the range parser accepts a number plus a unit
+(`internal/analyticsrange/range.go`).
+
+## Where the numbers come from
+
+The window you pick decides which table the aggregates read
+(`internal/handlers/usage_stats.go`):
+
+- **Sub-day windows** — `today` (after local midnight), `24h`, `12h`, `3h` —
+  scan the raw `usageHistory` ledger directly, so the numbers move the moment a
+  request finishes.
+- **Day and longer windows** — `7d`, `30d`, `60d`, `all` — sum the
+  `usageDaily` rollup rows, one JSON aggregate per calendar day. The chart's
+  day buckets read the same rollup.
+
+The split exists so an operator narrowing to `12h` gets a to-the-minute answer
+without a day-granularity rollup having to invent one. One consequence worth
+knowing: a ledger row and its rollup are written together by the same request
+path, so a database that was copied, restored or backfilled **after the fact**
+can carry `usageHistory` rows without matching `usageDaily` rollups. The
+Recent Requests list (reads the raw ledger) then shows those requests while a
+day-window KPI reads 0, and sub-day windows only count rows whose timestamps
+fall inside them. Rollups are written when a request runs — backfilled rows
+never gain one retroactively.
+
+## Compression analytics
+
+`GET /api/analytics/compression` reports what the token savers actually did:
+
+- Total requests and total tokens saved
+- Average savings ratio
+- Average duration
+- Mode breakdown, including `stacked` (RTK combined with a style saver)
+
+The mode is resolved on the live pipeline, so a request that ran RTK *and* Caveman
+is labelled `stacked` rather than being attributed to one of them.
+
+## Cost display
+
+Costs are computed from the pricing table (`internal/pricing/`) and shown in your
+chosen currency — USD, IDR, EUR and ten more. The exchange-rate table is editable
+and can be refreshed from a public provider with
+`POST /api/settings/currency/refresh`.
+
+## Quota tracking
+
+The Quota Tracker page reads per-provider quota and the reset schedules:
+
+- **Codex reset credits** — `GET /api/usage/{connectionId}/reset-credits`, and
+  `POST …/reset-credits/consume` to spend one.
+- **GLM reset cards** (Z.ai international) —
+  `GET|POST /api/usage/{connectionId}/glm-reset-cards`.
+- **Auto-ping schedule** — set a background interval that keeps quota current
+  without traffic.
+
+## Cache analytics
+
+`GET /api/cache` and `GET /api/cache/entries` read the semantic response cache:
+hit rate, entry count, and the entries themselves. `DELETE /api/cache` clears it.
+
+The dashboard reports the cache the engine actually serves from. That matters: a
+second cache instance would report zero entries while the engine served hits, and
+clearing from the dashboard would leave the engine still serving them.
+
+### Cache-hit rates
+
+The `hitRates` block in `GET /api/cache?period=` combines metrics with different meanings.
+Prompt-cache rate counts usage rows containing either cached-read **or cache
+creation** tokens in the selected window; creation is not a cache-read hit.
+Semantic-cache hits/misses are counters for the current process lifetime, not
+that same ledger window. Compare them separately rather than treating the two
+percentages as one measurement.
+
+### Savings and burn-rate estimates
+
+`GET /api/savings/summary?period=` defaults to `7d`. Prompt-cache and compression
+savings are estimates derived from token/pricing data. Unpriced compression
+tokens contribute zero USD, but prompt-cache estimates fall back to $3/million
+and a 90% discount when no positive price is available, even for unknown or
+zero-priced models. The summary includes this assumption. RTK is counted in
+compression, while the separate
+`token_saver` source currently contributes zero; do not add sources as if each
+were independently measured savings.
+
+`GET /api/burn-rate` projects from 24-hour gateway-wide usage. The current
+per-key projections reuse the total gateway rate rather than each key's actual
+rate. They are rough planning estimates, not a per-key forecast or a substitute
+for [budget enforcement](governance.md#budgets).
+
+## Retention
+
+Usage history is pruned on a schedule. Pruning keeps a carryover per dimension, so
+spend already counted is not billed twice after the rows are gone — the invariant
+is covered by tests.
+
+## Tracing
+
+`GET /debug/traces` gives p50/p95 latency per provider+model, which is the
+fastest way to find the provider that is actually slow.

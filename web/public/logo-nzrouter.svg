@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="nz-bg" x1="12" y1="12" x2="116" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f1b20"/>
+      <stop offset="100%" stop-color="#070b0e"/>
+    </linearGradient>
+    <linearGradient id="nz-accent" x1="18" y1="18" x2="110" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="55%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#nz-bg)" stroke="url(#nz-accent)" stroke-width="5"/>
+  <!-- Stylized N -->
+  <path d="M28 90V38H39L57 68V38H67V90H56L38 60V90H28Z" fill="#ecfdf5"/>
+  <!-- Stylized Z with routing chevron accent -->
+  <path d="M72 38H102V48L84 80H102V90H71V80L89 48H72V38Z" fill="url(#nz-accent)"/>
+  <!-- Live node dot -->
+  <circle cx="101" cy="27" r="6" fill="#34d399"/>
+</svg>
